@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
 import { shouldCallRealAI, createDryRunMockResponse, getUserModeInfo } from '@/lib/ai/dry-run-check';
-import { consumeCredits } from '@/lib/credits';
+import { consumeCredits, refundCredits } from '@/lib/credits';
+import { CREDIT_COSTS } from '@/lib/credits/action-costs';
 import { ErrorCode, createStandardError } from '@/lib/errors/error-handler';
 
 // 强制动态路由，确保 API 路由在 Vercel 上正确部署
@@ -554,9 +555,8 @@ export async function POST(request: Request) {
     }
     
     // ✅ Real 模式 - 先扣除积分
-    // 估算费用（可以根据实际情况调整）
-    const estimatedCost = 1; // 每次图像分析消耗 1 积分
-    
+    const estimatedCost = CREDIT_COSTS.ai_analyze_image;
+
     const userId = ctx.userId;
     
     try {
@@ -641,8 +641,27 @@ export async function POST(request: Request) {
     // 如果调用失败，callAIImageAPI 会返回 { tags: [], description: '', raw: { error: '...' } }
     // 如果 skipTags 为 true，提示词会要求AI只返回描述，不返回标签
     const startTime = Date.now();
-    const result = await callAIImageAPI(finalImageUrl, 2, 1000, customPrompt, skipTags || false);
+    let result;
+    try {
+      result = await callAIImageAPI(finalImageUrl, 2, 1000, customPrompt, skipTags || false);
+    } catch (aiError) {
+      // 真正的异常（网络/第三方 500 等）：退还已扣积分（闭环回滚）
+      await refundCredits(userId, estimatedCost, {
+        action: 'ai_analyze_image',
+        reason: aiError instanceof Error ? aiError.message : 'AI 图像分析失败',
+      }).catch(refundErr => console.error('[AI Analyze Image] 退款失败:', refundErr));
+      throw aiError;
+    }
     const duration = Date.now() - startTime;
+
+    // callAIImageAPI 失败时不抛异常，而是返回占位（raw.mock，环境未配置）或
+    // 错误结果（raw.error）。这两种情况都未产生真实 AI 产出，需退款。
+    if (result.raw?.mock || result.raw?.error) {
+      await refundCredits(userId, estimatedCost, {
+        action: 'ai_analyze_image',
+        reason: result.raw?.error ? String(result.raw.error) : 'mock 占位（环境未配置）',
+      }).catch(refundErr => console.error('[AI Analyze Image] 退款失败:', refundErr));
+    }
     
     // 如果 skipTags 为 true（资产详情页场景），确保 tags 为空数组
     // 即使AI返回了tags，也强制清空（双重保险）

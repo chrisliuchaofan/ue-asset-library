@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { handleApiError } from '@/lib/error-handler';
 import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
 import { shouldCallRealAI, getUserModeInfo, createDryRunMockResponse } from '@/lib/ai/dry-run-check';
-import { consumeCredits } from '@/lib/credits';
+import { consumeCredits, refundCredits } from '@/lib/credits';
+import { CREDIT_COSTS } from '@/lib/credits/action-costs';
 // 稍后实现 Asset Resolver 后引入
 // import { resolveAssetForAI } from '@/lib/ai/asset-resolver';
 
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
       modelMode: (body as any).mode.modelMode,
     } : undefined;
     
-    let finalImageUrl = imageUrl;
+    const finalImageUrl = imageUrl;
     
     // 如果提供了 assetId，解析出安全的 URL 或 Base64
     if (assetId) {
@@ -99,8 +100,7 @@ export async function POST(request: Request) {
       }
       
       // ✅ M2: Real 模式 - 先调用后端计费接口
-      // 估算费用（可以根据实际情况调整）
-      const estimatedCost = 5; // 每次视频生成消耗 5 积分
+      const estimatedCost = CREDIT_COSTS.ai_generate_video;
       
       try {
         // 检查余额是否充足
@@ -171,6 +171,12 @@ export async function POST(request: Request) {
         // 返回结果（AI 服务应该已经返回完整的 URL，包括 OSS URL）
         return NextResponse.json(result);
       } catch (e: any) {
+        // AI 调用失败：退还已扣积分（闭环回滚）
+        await refundCredits(ctx.userId, estimatedCost, {
+          action: 'ai_generate_video',
+          reason: e instanceof Error ? e.message : 'AI 视频生成失败',
+        }).catch(refundErr => console.error('[AI Generate Video] 退款失败:', refundErr));
+
         // 如果是未实现错误，返回 501
         if (e.message?.includes('待接入') || e.message?.includes('未实现')) {
             return NextResponse.json({ 

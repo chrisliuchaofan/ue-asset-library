@@ -5,7 +5,8 @@ import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
 import { aiService } from '@/lib/ai/ai-service';
 import { shouldCallRealAI, getUserModeInfo, createDryRunMockResponse } from '@/lib/ai/dry-run-check';
 import { ErrorCode, createStandardError } from '@/lib/errors/error-handler';
-import { consumeCredits } from '@/lib/credits';
+import { consumeCredits, refundCredits } from '@/lib/credits';
+import { CREDIT_COSTS } from '@/lib/credits/action-costs';
 
 // 强制动态路由，确保 API 路由在 Vercel 上正确部署
 export const dynamic = 'force-dynamic';
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
     }
     
     // ✅ Real 模式 - 先扣除积分
-    const estimatedCost = 1; // 每次文本生成消耗 1 积分
+    const estimatedCost = CREDIT_COSTS.ai_generate_text;
     const userId = ctx.userId;
     
     try {
@@ -174,9 +175,15 @@ export async function POST(request: Request) {
       return NextResponse.json(result);
     } catch (error) {
       console.error('[AI Generate Text] AI 服务调用失败:', error);
-      
-      const errorMessage = error instanceof Error 
-        ? error.message 
+
+      // AI 调用失败：退还已扣积分（闭环回滚）
+      await refundCredits(userId, estimatedCost, {
+        action: 'ai_generate_text',
+        reason: error instanceof Error ? error.message : 'AI 服务调用失败',
+      }).catch(refundErr => console.error('[AI Generate Text] 退款失败:', refundErr));
+
+      const errorMessage = error instanceof Error
+        ? error.message
         : 'AI 服务调用失败';
       
       // 检查是否是配置问题

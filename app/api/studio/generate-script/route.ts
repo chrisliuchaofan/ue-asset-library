@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { generateScript } from '@/lib/studio/script-generator';
 import { dbGetTemplateById, dbIncrementTemplateUsage } from '@/lib/templates/templates-db';
 import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
+import {
+    runWithCredits,
+    InsufficientCreditsError,
+    insufficientCreditsResponse,
+} from '@/lib/credits/with-credits';
 import type { ScriptGenerateRequest } from '@/lib/studio/types';
 
 export const maxDuration = 60;
@@ -45,15 +50,23 @@ export async function POST(req: Request) {
             };
         }
 
-        const script = await generateScript({
-            topic: body.topic,
-            sellingPoints: body.sellingPoints || [],
-            targetDuration: body.targetDuration,
-            style: body.style,
-            // Phase 2: 模版驱动模式新增字段
-            mode: body.mode,
-            ...templatePayload,
-        });
+        // 积分闭环：扣费 → 生成 → 失败退款
+        const script = await runWithCredits(
+            {
+                userId: ctx.userId,
+                action: 'studio_generate_script',
+                description: `脚本生成：${body.topic.substring(0, 50)}`,
+            },
+            () => generateScript({
+                topic: body.topic,
+                sellingPoints: body.sellingPoints || [],
+                targetDuration: body.targetDuration,
+                style: body.style,
+                // Phase 2: 模版驱动模式新增字段
+                mode: body.mode,
+                ...templatePayload,
+            }),
+        );
 
         // 模版使用计数 +1
         if (body.templateId) {
@@ -64,6 +77,7 @@ export async function POST(req: Request) {
 
         return NextResponse.json(script);
     } catch (error: any) {
+        if (error instanceof InsufficientCreditsError) return insufficientCreditsResponse(error);
         console.error('[Studio] 脚本生成失败:', error);
         return NextResponse.json(
             { error: error.message || '脚本生成内部错误' },

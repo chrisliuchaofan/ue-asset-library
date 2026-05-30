@@ -6,6 +6,11 @@
 
 import { NextResponse } from 'next/server';
 import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
+import {
+  runWithCredits,
+  InsufficientCreditsError,
+  insufficientCreditsResponse,
+} from '@/lib/credits/with-credits';
 
 export async function POST(request: Request) {
   try {
@@ -22,12 +27,20 @@ export async function POST(request: Request) {
       );
     }
 
+    // 积分闭环：扣费 → 向量匹配（含 embedding）→ 失败退款
     const { matchTemplates } = await import('@/lib/templates/template-matcher');
-    const results = await matchTemplates(text.trim(), {
-      threshold: threshold ?? 0.5,
-      limit: limit ?? 5,
-      teamId: ctx.teamId,
-    });
+    const results = await runWithCredits(
+      {
+        userId: ctx.userId,
+        action: 'templates_match',
+        description: `模版匹配：${text.trim().substring(0, 50)}`,
+      },
+      () => matchTemplates(text.trim(), {
+        threshold: threshold ?? 0.5,
+        limit: limit ?? 5,
+        teamId: ctx.teamId,
+      }),
+    );
 
     return NextResponse.json({
       matches: results,
@@ -35,6 +48,7 @@ export async function POST(request: Request) {
       query: text.trim(),
     });
   } catch (error) {
+    if (error instanceof InsufficientCreditsError) return insufficientCreditsResponse(error);
     console.error('[TemplatesAPI] 模版匹配失败:', error);
     const message = error instanceof Error ? error.message : '模版匹配失败';
     return NextResponse.json({ message }, { status: 500 });
