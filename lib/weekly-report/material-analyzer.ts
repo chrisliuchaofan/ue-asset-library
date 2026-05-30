@@ -5,6 +5,7 @@
 
 import * as XLSX from 'xlsx';
 import type { ReportMaterial, AnalysisResult } from '@/types/weekly-report';
+import { logger } from '@/lib/logger';
 
 function parseMetricNumber(value: unknown): number | undefined {
   if (value === null || value === undefined || value === '') return undefined;
@@ -318,12 +319,12 @@ export async function parseExcelFile(file: File): Promise<ReportMaterial[]> {
 
     if (fieldName) {
       fieldIndexMap[fieldName] = index;
-      console.log(`[Weekly Report] 识别列: "${normalizedHeader}" -> ${fieldName} (索引: ${index})`);
+      logger.log(`[Weekly Report] 识别列: "${normalizedHeader}" -> ${fieldName} (索引: ${index})`);
     }
   });
 
   // 调试：输出识别到的字段映射
-  console.log('[Weekly Report] 字段映射结果:', fieldIndexMap);
+  logger.log('[Weekly Report] 字段映射结果:', fieldIndexMap);
 
   // 如果第一列没有识别为任何字段，但包含素材名称特征（如 .mp4），则将其作为素材名称
   if (fieldIndexMap.name === undefined && headers.length > 0) {
@@ -335,7 +336,7 @@ export async function parseExcelFile(file: File): Promise<ReportMaterial[]> {
     // 如果第一列的数据包含文件扩展名或长字符串，可能是素材名称
     if (firstColumnSample.some(val => val.includes('.mp4') || val.includes('.') || val.length > 20)) {
       fieldIndexMap.name = 0;
-      console.log('[Weekly Report] 检测到第一列为素材名称');
+      logger.log('[Weekly Report] 检测到第一列为素材名称');
     }
   }
 
@@ -505,16 +506,16 @@ export async function parseExcelFile(file: File): Promise<ReportMaterial[]> {
         // 支持 http/https 开头的完整 URL，也支持相对路径
         if (urlValue.startsWith('http://') || urlValue.startsWith('https://') || urlValue.startsWith('/')) {
           material.mediaUrl = urlValue;
-          console.log(`[Weekly Report] 解析到视频链接: ${urlValue.substring(0, 50)}...`);
+          logger.log(`[Weekly Report] 解析到视频链接: ${urlValue.substring(0, 50)}...`);
         } else if (urlValue.includes('.') && !urlValue.includes(' ')) {
           // 如果包含点号且没有空格，可能是 URL（即使没有 http 前缀）
           material.mediaUrl = urlValue;
-          console.log(`[Weekly Report] 解析到视频链接（无协议）: ${urlValue.substring(0, 50)}...`);
+          logger.log(`[Weekly Report] 解析到视频链接（无协议）: ${urlValue.substring(0, 50)}...`);
         } else {
-          console.log(`[Weekly Report] 视频链接格式无效: ${urlValue.substring(0, 50)}...`);
+          logger.log(`[Weekly Report] 视频链接格式无效: ${urlValue.substring(0, 50)}...`);
         }
       } else {
-        console.log(`[Weekly Report] 视频链接为空（索引: ${fieldIndexMap.mediaUrl}）`);
+        logger.log(`[Weekly Report] 视频链接为空（索引: ${fieldIndexMap.mediaUrl}）`);
       }
     } else {
       // 调试：检查是否有类似的列名
@@ -523,7 +524,7 @@ export async function parseExcelFile(file: File): Promise<ReportMaterial[]> {
         return hLower.includes('视频') || hLower.includes('媒体') || hLower.includes('video') || hLower.includes('media') || hLower.includes('链接');
       });
       if (similarHeaders.length > 0) {
-        console.log(`[Weekly Report] 未识别到视频链接列，但发现相似列名:`, similarHeaders);
+        logger.log(`[Weekly Report] 未识别到视频链接列，但发现相似列名:`, similarHeaders);
       }
     }
 
@@ -534,16 +535,16 @@ export async function parseExcelFile(file: File): Promise<ReportMaterial[]> {
         // 支持 http/https 开头的完整 URL，也支持相对路径
         if (urlValue.startsWith('http://') || urlValue.startsWith('https://') || urlValue.startsWith('/')) {
           material.previewUrl = urlValue;
-          console.log(`[Weekly Report] 解析到封面链接: ${urlValue.substring(0, 50)}...`);
+          logger.log(`[Weekly Report] 解析到封面链接: ${urlValue.substring(0, 50)}...`);
         } else if (urlValue.includes('.') && !urlValue.includes(' ')) {
           // 如果包含点号且没有空格，可能是 URL（即使没有 http 前缀）
           material.previewUrl = urlValue;
-          console.log(`[Weekly Report] 解析到封面链接（无协议）: ${urlValue.substring(0, 50)}...`);
+          logger.log(`[Weekly Report] 解析到封面链接（无协议）: ${urlValue.substring(0, 50)}...`);
         } else {
-          console.log(`[Weekly Report] 封面链接格式无效: ${urlValue.substring(0, 50)}...`);
+          logger.log(`[Weekly Report] 封面链接格式无效: ${urlValue.substring(0, 50)}...`);
         }
       } else {
-        console.log(`[Weekly Report] 封面链接为空（索引: ${fieldIndexMap.previewUrl}）`);
+        logger.log(`[Weekly Report] 封面链接为空（索引: ${fieldIndexMap.previewUrl}）`);
       }
     } else {
       // 调试：检查是否有类似的列名
@@ -552,7 +553,7 @@ export async function parseExcelFile(file: File): Promise<ReportMaterial[]> {
         return hLower.includes('封面') || hLower.includes('预览') || hLower.includes('preview') || hLower.includes('cover');
       });
       if (similarHeaders.length > 0) {
-        console.log(`[Weekly Report] 未识别到封面链接列，但发现相似列名:`, similarHeaders);
+        logger.log(`[Weekly Report] 未识别到封面链接列，但发现相似列名:`, similarHeaders);
       }
     }
 

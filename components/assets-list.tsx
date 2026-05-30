@@ -8,6 +8,7 @@ import { AssetCardSkeleton } from '@/components/asset-card-skeleton';
 import { ModuleEmptyState } from '@/components/empty-states/ModuleEmptyState';
 import { type Asset } from '@/data/manifest.schema';
 import { PAGINATION } from '@/lib/constants';
+import { logger } from '@/lib/logger';
 import { type OfficeLocation } from '@/lib/nas-utils';
 import { Loader2, Box } from 'lucide-react';
 
@@ -120,7 +121,7 @@ function AssetsListContent({
   }, [scrollElement]);
 
   if (process.env.NODE_ENV !== 'production') {
-    console.info('[AssetsList] render start', {
+    logger.info('[AssetsList] render start', {
       totalAssets: assets.length,
       filterDurationMs,
       keyword,
@@ -145,7 +146,7 @@ function AssetsListContent({
       const thumbWidths = { small: 96, medium: 160, large: 240 };
       const width = thumbWidths[effectiveThumbSize];
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[AssetsList] thumbSize:', effectiveThumbSize, 'width:', width, 'viewMode:', effectiveViewMode, 'isMounted:', isMounted);
+        logger.log('[AssetsList] thumbSize:', effectiveThumbSize, 'width:', width, 'viewMode:', effectiveViewMode, 'isMounted:', isMounted);
       }
       return width;
     };
@@ -380,7 +381,7 @@ function AssetsListContent({
   // 处理框选结束，批量选中/取消选中
   const handleSelectionEnd = useCallback(() => {
     if (process.env.NODE_ENV !== 'production') {
-      console.log('[框选调试] handleSelectionEnd 被调用', {
+      logger.log('[框选调试] handleSelectionEnd 被调用', {
         isSelecting,
         hasOnToggleSelection: !!onToggleSelection,
         selectionStart,
@@ -390,7 +391,7 @@ function AssetsListContent({
 
     if (!isSelecting || !onToggleSelection || !selectionStart || !selectionEnd) {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 提前返回：条件不满足');
+        logger.log('[框选调试] 提前返回：条件不满足');
       }
       setIsSelecting(false);
       setSelectionStart(null);
@@ -403,7 +404,7 @@ function AssetsListContent({
     const height = Math.abs(selectionEnd.y - selectionStart.y);
     
     if (process.env.NODE_ENV !== 'production') {
-      console.log('[框选调试] 框选区域尺寸', { width, height });
+      logger.log('[框选调试] 框选区域尺寸', { width, height });
     }
     
     // 最小框选尺寸阈值：只有当框选区域足够大时才执行批量选择
@@ -413,7 +414,7 @@ function AssetsListContent({
     if (width < MIN_SELECTION_SIZE && height < MIN_SELECTION_SIZE) {
       // 框选区域太小，视为点击，不执行批量选择
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 框选区域太小，取消批量选择', { width, height, MIN_SELECTION_SIZE });
+        logger.log('[框选调试] 框选区域太小，取消批量选择', { width, height, MIN_SELECTION_SIZE });
       }
       setIsSelecting(false);
       setSelectionStart(null);
@@ -429,13 +430,13 @@ function AssetsListContent({
     });
 
     if (process.env.NODE_ENV !== 'production') {
-      console.log('[框选调试] 找到相交的资产', { count: intersectedAssets.length, ids: intersectedAssets });
+      logger.log('[框选调试] 找到相交的资产', { count: intersectedAssets.length, ids: intersectedAssets });
     }
 
     // 批量切换选中状态
     intersectedAssets.forEach((assetId) => {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 切换资产选择状态', { assetId });
+        logger.log('[框选调试] 切换资产选择状态', { assetId });
       }
       onToggleSelection(assetId);
     });
@@ -459,7 +460,7 @@ function AssetsListContent({
       target.closest('textarea')
     ) {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 鼠标按下：点击了交互元素，跳过');
+        logger.log('[框选调试] 鼠标按下：点击了交互元素，跳过');
       }
       return;
     }
@@ -467,7 +468,7 @@ function AssetsListContent({
     const containerRect = containerRef.current?.getBoundingClientRect();
     if (!containerRect) {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 鼠标按下：容器不存在');
+        logger.log('[框选调试] 鼠标按下：容器不存在');
       }
       return;
     }
@@ -483,7 +484,7 @@ function AssetsListContent({
       y <= containerRect.bottom
     ) {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 鼠标按下：开始潜在框选', { x, y });
+        logger.log('[框选调试] 鼠标按下：开始潜在框选', { x, y });
       }
       // 先设置为潜在框选状态，等待鼠标移动
       setIsPotentialSelection(true);
@@ -493,7 +494,7 @@ function AssetsListContent({
       e.preventDefault();
     } else {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 鼠标按下：点击在容器外');
+        logger.log('[框选调试] 鼠标按下：点击在容器外');
       }
     }
   }, []);
@@ -511,7 +512,7 @@ function AssetsListContent({
     // 只有当移动距离超过阈值时，才开始真正的框选
     if (isPotentialSelection && distance >= MIN_DRAG_DISTANCE) {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 鼠标移动：开始真正的框选', { distance, MIN_DRAG_DISTANCE });
+        logger.log('[框选调试] 鼠标移动：开始真正的框选', { distance, MIN_DRAG_DISTANCE });
       }
       setIsPotentialSelection(false);
       setIsSelecting(true);
@@ -526,13 +527,13 @@ function AssetsListContent({
 
   const handleMouseUp = useCallback((e: MouseEvent) => {
     if (process.env.NODE_ENV !== 'production') {
-      console.log('[框选调试] 鼠标抬起', { isPotentialSelection, isSelecting });
+      logger.log('[框选调试] 鼠标抬起', { isPotentialSelection, isSelecting });
     }
     
     if (isPotentialSelection) {
       // 如果只是点击（没有拖动），不执行任何操作
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 只是点击，取消框选');
+        logger.log('[框选调试] 只是点击，取消框选');
       }
       setIsPotentialSelection(false);
       setSelectionStart(null);
@@ -542,7 +543,7 @@ function AssetsListContent({
     
     if (isSelecting) {
       if (process.env.NODE_ENV !== 'production') {
-        console.log('[框选调试] 框选结束，调用 handleSelectionEnd');
+        logger.log('[框选调试] 框选结束，调用 handleSelectionEnd');
       }
       e.preventDefault();
       handleSelectionEnd();
@@ -643,7 +644,7 @@ function AssetsListContent({
       virtualized: shouldRenderVirtual,
     };
     const id = requestAnimationFrame(() => {
-      console.info('[AssetsList] render complete', payload);
+      logger.info('[AssetsList] render complete', payload);
     });
     return () => cancelAnimationFrame(id);
   }, [assets.length, filterDurationMs, columns, rowCount, shouldRenderVirtual]);

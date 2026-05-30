@@ -27,6 +27,12 @@ yarn-debug.log*
 yarn-error.log*
 build.log
 build.log.*
+server.log
+*.log
+
+# editor/backup artifacts
+*.bak
+*~
 
 # local env files
 .env.local
