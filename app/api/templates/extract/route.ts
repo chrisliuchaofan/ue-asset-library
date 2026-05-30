@@ -6,6 +6,11 @@
 
 import { NextResponse } from 'next/server';
 import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
+import {
+  runWithCredits,
+  InsufficientCreditsError,
+  insufficientCreditsResponse,
+} from '@/lib/credits/with-credits';
 
 export async function POST(request: Request) {
   try {
@@ -48,16 +53,24 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. AI 提取模版
+    // 2. AI 提取模版（积分闭环：扣费 → 提取 → 失败退款）
     const { extractTemplate } = await import('@/lib/templates/template-extractor');
-    const template = await extractTemplate(materials, {
-      style,
-      teamId: ctx.teamId,
-      userId: ctx.userId,
-    });
+    const template = await runWithCredits(
+      {
+        userId: ctx.userId,
+        action: 'templates_extract',
+        description: `模版提取：${materials.length} 个素材`,
+      },
+      () => extractTemplate(materials, {
+        style,
+        teamId: ctx.teamId,
+        userId: ctx.userId,
+      }),
+    );
 
     return NextResponse.json(template, { status: 201 });
   } catch (error) {
+    if (error instanceof InsufficientCreditsError) return insufficientCreditsResponse(error);
     console.error('[TemplatesAPI] AI 提取模版失败:', error);
     const message = error instanceof Error ? error.message : 'AI 提取模版失败';
     return NextResponse.json({ message }, { status: 500 });

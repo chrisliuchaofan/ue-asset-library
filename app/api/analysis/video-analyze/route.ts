@@ -6,6 +6,11 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { aiService } from '@/lib/ai/ai-service';
+import {
+    runWithCredits,
+    InsufficientCreditsError,
+    insufficientCreditsResponse,
+} from '@/lib/credits/with-credits';
 
 const VISION_MODEL = process.env.TUYOO_LLM_VIDEO_MODEL || 'gemini-3-pro-preview';
 
@@ -15,6 +20,7 @@ export async function POST(request: Request) {
         if (!session?.user) {
             return NextResponse.json({ message: '未登录' }, { status: 401 });
         }
+        const userId = session.user.email || session.user.name || 'anonymous';
 
         const { videoUrl } = await request.json();
         if (!videoUrl) {
@@ -63,23 +69,31 @@ export async function POST(request: Request) {
 
 只输出 JSON，不要额外解释。`;
 
-        const result = await aiService.generateText({
-            prompt: '请分析这个广告视频。',
-            systemPrompt,
-            model: VISION_MODEL,
-            maxTokens: 4096,
-            temperature: 0.2,
-            messages: [
-                { role: 'system', content: systemPrompt },
-                {
-                    role: 'user',
-                    content: [
-                        { type: 'video_url', video_url: { url: videoUrl } },
-                        { type: 'text', text: '请分析这个广告视频。' },
-                    ],
-                },
-            ],
-        }, 'tuyoo');
+        // 积分闭环：扣费 → 多模态分析 → 失败退款
+        const result = await runWithCredits(
+            {
+                userId,
+                action: 'analysis_video_analyze',
+                description: `竞品视频分析：${videoUrl.substring(0, 80)}`,
+            },
+            () => aiService.generateText({
+                prompt: '请分析这个广告视频。',
+                systemPrompt,
+                model: VISION_MODEL,
+                maxTokens: 4096,
+                temperature: 0.2,
+                messages: [
+                    { role: 'system', content: systemPrompt },
+                    {
+                        role: 'user',
+                        content: [
+                            { type: 'video_url', video_url: { url: videoUrl } },
+                            { type: 'text', text: '请分析这个广告视频。' },
+                        ],
+                    },
+                ],
+            }, 'tuyoo'),
+        );
 
         const content = result.text || '';
 
@@ -94,6 +108,7 @@ export async function POST(request: Request) {
 
         return NextResponse.json({ analysis, videoUrl, provider: 'tuyoo', model: VISION_MODEL });
     } catch (error) {
+        if (error instanceof InsufficientCreditsError) return insufficientCreditsResponse(error);
         console.error('[VideoAnalyze] 分析失败:', error);
         const message = error instanceof Error ? error.message : '分析失败';
         const status = /限额|额度|quota|rate limit/i.test(message) ? 429 : 500;

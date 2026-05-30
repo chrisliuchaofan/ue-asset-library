@@ -5,7 +5,8 @@ import { handleApiError } from '@/lib/error-handler';
 import { requireTeamAccess, isErrorResponse } from '@/lib/team/require-team';
 import { shouldCallRealAI, getUserModeInfo, createDryRunMockResponse } from '@/lib/ai/dry-run-check';
 import { createStandardError, ErrorCode } from '@/lib/errors/error-handler';
-import { consumeCredits } from '@/lib/credits';
+import { consumeCredits, refundCredits } from '@/lib/credits';
+import { CREDIT_COSTS } from '@/lib/credits/action-costs';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -71,9 +72,8 @@ export async function POST(request: Request) {
     }
     
     // ✅ Real 模式 - 先扣除积分
-    // 估算费用（可以根据实际情况调整）
-    const estimatedCost = 2; // 每次图像生成消耗 2 积分
-    
+    const estimatedCost = CREDIT_COSTS.ai_generate_image;
+
     const userId = ctx.userId;
     
     try {
@@ -159,8 +159,18 @@ export async function POST(request: Request) {
       imageRequest.style = requestData.style;
     }
     
-    const result = await aiService.generateImage(imageRequest, provider);
-    
+    let result;
+    try {
+      result = await aiService.generateImage(imageRequest, provider);
+    } catch (aiError) {
+      // AI 调用失败：退还已扣积分（闭环回滚）
+      await refundCredits(userId, estimatedCost, {
+        action: 'ai_generate_image',
+        reason: aiError instanceof Error ? aiError.message : 'AI 图片生成失败',
+      }).catch(refundErr => console.error('[AI Generate Image] 退款失败:', refundErr));
+      throw aiError;
+    }
+
     // 返回结果（AI 服务应该已经返回完整的 URL，包括 OSS URL）
     return NextResponse.json(result);
   } catch (error) {

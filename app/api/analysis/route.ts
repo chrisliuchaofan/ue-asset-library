@@ -5,7 +5,8 @@ import { getSession } from '@/lib/auth';
 import { aiService } from '@/lib/ai/ai-service';
 import { shouldCallRealAI, getUserModeInfo, createDryRunMockResponse } from '@/lib/ai/dry-run-check';
 import { ErrorCode, createStandardError } from '@/lib/errors/error-handler';
-import { consumeCredits } from '@/lib/credits';
+import { consumeCredits, refundCredits } from '@/lib/credits';
+import { CREDIT_COSTS } from '@/lib/credits/action-costs';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
         }
 
         // 计费系统
-        const estimatedCost = 2; // 给定拆解操作的固定积分消费
+        const estimatedCost = CREDIT_COSTS.ai_analysis;
         const userId = session.user.id || session.user.email!;
 
         try {
@@ -97,6 +98,13 @@ export async function POST(request: Request) {
             return NextResponse.json(result);
         } catch (error) {
             console.error('[AI Analysis] AI 服务调用失败:', error);
+
+            // AI 调用失败：退还已扣积分（闭环回滚）
+            await refundCredits(userId, estimatedCost, {
+                action: 'ai_analysis',
+                reason: error instanceof Error ? error.message : 'AI 服务调用失败',
+            }).catch(refundErr => console.error('[AI Analysis] 退款失败:', refundErr));
+
             const errorMessage = error instanceof Error ? error.message : 'AI 服务调用失败';
             return NextResponse.json(
                 { message: 'AI 服务调度失败', error: errorMessage },

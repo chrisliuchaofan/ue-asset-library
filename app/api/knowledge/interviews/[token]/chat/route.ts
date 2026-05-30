@@ -14,6 +14,7 @@ import {
   updateInterviewStatus,
 } from '@/lib/knowledge/interview-service';
 import type { ChatMessage } from '@/lib/knowledge/interview-service';
+import { runWithCredits, InsufficientCreditsError } from '@/lib/credits/with-credits';
 
 type RouteParams = { params: Promise<{ token: string }> };
 
@@ -100,8 +101,27 @@ export async function POST(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: '访谈数据异常' }, { status: 500 });
     }
 
-    // AI 生成回复
-    const replyText = await generateInterviewReply(latestInterview, message.trim());
+    // AI 生成回复（积分闭环：由访谈创建者付费，失败退款）
+    // 这是公开路由（仅 token 校验），访谈贡献者本身没有账号，因此向创建者计费。
+    let replyText: string;
+    try {
+      replyText = await runWithCredits(
+        {
+          userId: latestInterview.created_by,
+          action: 'knowledge_interview',
+          description: `访谈对话回复：interviewId=${latestInterview.id}`,
+        },
+        () => generateInterviewReply(latestInterview, message.trim()),
+      );
+    } catch (error) {
+      if (error instanceof InsufficientCreditsError) {
+        return NextResponse.json(
+          { error: '访谈所属团队积分不足，请联系团队管理员充值后继续' },
+          { status: 402 }
+        );
+      }
+      throw error;
+    }
 
     const assistantMsg: ChatMessage = {
       role: 'assistant',

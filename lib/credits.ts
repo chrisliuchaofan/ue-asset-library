@@ -132,9 +132,46 @@ export async function getCreditsBalance(userId: string): Promise<number> {
   return (profile as { credits?: number }).credits || 0;
 }
 
+export interface RefundCreditsOptions {
+  action?: string;
+  refId?: string;
+  reason?: string;
+  metadata?: Record<string, any>;
+}
+
+/**
+ * 退还积分（AI 调用失败时的回滚）
+ *
+ * 复用 addCredits（type=RECHARGE 写法已验证可用），通过描述和 metadata.refund
+ * 标注为退款，便于后续在账本里区分。
+ *
+ * @param userId 用户 ID
+ * @param amount 退还金额（应与之前扣除的一致）
+ * @param options 退款上下文（动作、关联 refId、失败原因）
+ * @returns 退款后的余额
+ */
+export async function refundCredits(
+  userId: string,
+  amount: number,
+  options?: RefundCreditsOptions
+): Promise<number> {
+  const reasonSuffix = options?.reason ? `（${options.reason.substring(0, 100)}）` : '';
+  const description = options?.action
+    ? `退款：${options.action}${reasonSuffix}`
+    : '积分退款';
+
+  return addCredits(userId, amount, description, {
+    refund: true,
+    action: options?.action,
+    refId: options?.refId,
+    reason: options?.reason,
+    ...options?.metadata,
+  });
+}
+
 /**
  * 增加用户积分
- * 
+ *
  * @param userId 用户 ID
  * @param amount 增加金额
  * @param description 描述
